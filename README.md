@@ -1,23 +1,18 @@
 # tiny-gc-cpp
 
-Header-only C++17 stop-the-world **mark-and-sweep** garbage collector (`include/tiny_gc.hpp`) that reclaims reference cycles (`A <-> B`) without manual `delete` calls.
+Header-only C++17 mark-and-sweep garbage collector that frees cyclic object graphs without manual `delete` calls.
 
-## Project Structure
-```text
-tiny-gc-cpp/
-├── include/
-│   └── tiny_gc.hpp
-├── src/
-│   └── main.cpp
-├── build/          # gitignored binaries and object files
-├── .gitignore
-└── README.md
-```
+## Build and Run
 
-## Build & Run (VS 2022 Developer PowerShell)
+Windows (VS 2022 Developer PowerShell):
 ```powershell
 cl /nologo /O2 /MT /EHsc /std:c++17 /Iinclude src\main.cpp /Fo:build\main.obj /Fe:build\tiny_gc_demo.exe
 .\build\tiny_gc_demo.exe
+```
+
+Linux / macOS (GCC or Clang):
+```bash
+g++ -O2 -std=c++17 -Iinclude src/main.cpp -o tiny_gc_demo && ./tiny_gc_demo
 ```
 
 ## Demo Output
@@ -36,31 +31,21 @@ cl /nologo /O2 /MT /EHsc /std:c++17 /Iinclude src\main.cpp /Fo:build\main.obj /F
 +----------------------------------------------------------------------+
 ```
 
-## Step-by-Step Integration
-1. Copy `include/tiny_gc.hpp` and `LICENSE` into your project's `third_party/tiny_gc/` folder.
-2. Add `-Ithird_party/tiny_gc` (GCC/Clang) or `/Ithird_party\tiny_gc` (MSVC) to your build command.
-3. Inherit managed types from `tiny_gc::GcObject` and call `tracer.mark(...)` on every outgoing managed pointer inside `trace(tiny_gc::Tracer&)`.
-4. Allocate instances with `heap.alloc<T>(args...)` instead of raw `new` and `delete`.
-5. Keep active stack pointers inside `tiny_gc::Root<T>` while in scope; unreachable graphs and `A <-> B` cycles are reclaimed automatically when the threshold triggers or when `heap.collect()` runs.
+## Integration
+1. Vendor the header and license file in your project's third-party directory.
+2. Add that path with `-I` (GCC/Clang) or `/I` (MSVC).
+3. Subclass `tiny_gc::GcObject`, report child pointers inside `trace()`, allocate via `heap.alloc<T>()`, and guard stack handles with `tiny_gc::Root<T>`.
 
 ```cpp
 #include "tiny_gc.hpp"
-
-struct Node : tiny_gc::GcObject {
-    Node* peer = nullptr;
-    void trace(tiny_gc::Tracer& tracer) override {
-        tracer.mark(peer);
-    }
+struct Item : tiny_gc::GcObject {
+    Item* link = nullptr;
+    void trace(tiny_gc::Tracer& tr) override { tr.mark(link); }
 };
-
-int main() {
-    tiny_gc::Heap heap(64);
-    tiny_gc::Root<Node> a(heap, heap.alloc<Node>());
-    Node* b = heap.alloc<Node>();
-    a->peer = b;
-    b->peer = a.get();  // Cycle A <-> B
-
-    a.reset(nullptr);   // Drop root
-    heap.collect();     // Frees both A and B automatically
-}
 ```
+
+## Limitations / Non-goals
+- Single-threaded only; no locking or concurrent collection.
+- Stop-the-world pauses while marking and sweeping.
+- Precise tracing requires implementing `trace()` by hand on each managed type.
+- Non-moving collector: addresses stay fixed and memory is not compacted.
